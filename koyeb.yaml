@@ -1,0 +1,41 @@
+# koyeb.yaml — Deploy FastAPI backend to Koyeb (free tier)
+# Docs: https://www.koyeb.com/docs/deploy/docker
+
+name: efis-backend
+
+services:
+  - name: api
+    type: web
+    git:
+      branch: main
+      build_command: ""
+      run_command: "uvicorn main:app --host 0.0.0.0 --port 8000"
+    docker:
+      context: backend
+      dockerfile: backend/Dockerfile
+    instance_type: free          # Koyeb free tier — no cold starts
+    regions:
+      - was                      # Washington DC (low latency for demo)
+    ports:
+      - port: 8000
+        protocol: http
+    env:
+      - key: DATABASE_URL
+        secret: NEON_DATABASE_URL   # Set in Koyeb dashboard
+      - key: GEMINI_API_KEY
+        secret: GEMINI_API_KEY
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: FRAUD_THRESHOLD
+        value: "0.70"
+      - key: ALLOWED_ORIGINS
+        value: "https://your-app.vercel.app"
+      - key: APP_ENV
+        value: production
+    health_checks:
+      - path: /health
+        port: 8000
+        protocol: http
+        interval: 30
+        timeout: 5
+        unhealthy_threshold: 3

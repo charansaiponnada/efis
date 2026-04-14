@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.venv/
+venv/
+env/
+
+# ML models (regenerate with train.py)
+backend/ml/fraud_model.joblib
+backend/ml/scaler.joblib
+
+# Data
+data/synthetic_transactions.csv
+
+# Environment
+.env
+*.env.local
+
+# Node
+node_modules/
+.next/
+out/
+frontend/.next/
+frontend/node_modules/
+
+# Docker
+.dockerignore
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Postgres data (Docker volume, not committed)
+postgres_data/
