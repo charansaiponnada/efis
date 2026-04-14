@@ -15,6 +15,8 @@ FEATURE_COLS = [
     "device_mismatch",
     "hour_anomaly",
     "merchant_risk_score",
+    "new_payee",
+    "velocity_spike",
 ]
 
 FEATURE_LABELS = {
@@ -24,6 +26,8 @@ FEATURE_LABELS = {
     "device_mismatch": "Unknown device",
     "hour_anomaly": "Unusual transaction time",
     "merchant_risk_score": "Merchant risk level",
+    "new_payee": "New merchant category",
+    "velocity_spike": "Spending velocity spike",
 }
 
 MODEL_DIR = os.path.dirname(__file__)
@@ -103,5 +107,7 @@ def predict_from_transaction(tx: dict) -> dict:
         "device_mismatch": float(tx.get("device_mismatch", 0)),
         "hour_anomaly": float(tx.get("hour_anomaly", 0)),
         "merchant_risk_score": tx.get("merchant_risk_score", 0.1),
+        "new_payee": float(tx.get("new_payee", 0)),
+        "velocity_spike": float(tx.get("velocity_spike", 0)),
     }
     return predict(features)
