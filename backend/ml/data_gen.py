@@ -47,6 +47,10 @@ def generate_user_profiles(n_users=200):
             "active_hours": (random.randint(7, 10), random.randint(20, 23)),
             "known_devices": [fake.uuid4()[:12] for _ in range(random.randint(1, 3))],
             "typical_merchants": random.sample(list(MERCHANT_CATEGORIES.keys()), k=4),
+            "known_merchants_history": set(),  # For new_payee
+            "transaction_history": [],  # For velocity_spike: (timestamp, amount)
+            "transaction_count_24h": 0, # for tx_frequency_24h
+            "last_transaction_time": None
         }
     return users
 
@@ -55,15 +59,25 @@ def is_odd_hour(hour, active_start, active_end):
     return not (active_start <= hour <= active_end)
 
 
-def generate_transaction(user_id, profile, is_fraud=False):
+def generate_transaction(user_id, profile, ts, is_fraud=False, last_ts=None):
     base_amount = profile["mean_amount"]
     std = profile["std_amount"]
     home_city = profile["home_city"]
     active_start, active_end = profile["active_hours"]
     known_devices = profile["known_devices"]
-
-    ts = fake.date_time_between(start_date="-90d", end_date="now")
+    
     hour = ts.hour
+
+    new_payee = False
+    velocity_spike = False
+    tx_frequency_24h = 0
+
+    # Calculate tx_frequency_24h based on actual history
+    if last_ts and (ts - last_ts).total_seconds() < 24 * 3600:
+        profile["transaction_count_24h"] += 1
+    else:
+        profile["transaction_count_24h"] = 1 # Reset if outside 24h window
+    tx_frequency_24h = profile["transaction_count_24h"]
 
     if is_fraud:
         # Inject fraud signals probabilistically
@@ -76,6 +90,12 @@ def generate_transaction(user_id, profile, is_fraud=False):
         geo_mismatch = 1 if location != home_city else 0
         device_mismatch = 1 if device_id not in known_devices else 0
         hour_anomaly = 1 if is_odd_hour(hour, active_start, active_end) else 0
+
+        if random.random() < 0.6: # 60% chance of new payee for fraud
+            new_payee = True
+        if random.random() < 0.7: # 70% chance of velocity spike for fraud
+            velocity_spike = True
+
     else:
         # Legitimate transaction - introduce some slight ambiguity
         amount = round(max(50, np.random.normal(base_amount, std * 0.4)), 2)
@@ -85,6 +105,24 @@ def generate_transaction(user_id, profile, is_fraud=False):
         geo_mismatch = 0 if location == home_city else 1
         device_mismatch = 0 if device_id in known_devices else 1
         hour_anomaly = 1 if is_odd_hour(hour, active_start, active_end) and random.random() < 0.1 else 0 # 10% odd hour for legit
+
+    # Calculate new_payee
+    if merchant not in profile["known_merchants_history"]:
+        new_payee = True
+        profile["known_merchants_history"].add(merchant)
+
+    # Calculate velocity_spike
+    # Keep only transactions within the last 1 hour
+    one_hour_ago = ts - timedelta(hours=1)
+    profile["transaction_history"] = [t for t in profile["transaction_history"] if t[0] > one_hour_ago]
+
+    if profile["transaction_history"]:
+        recent_amounts = [t[1] for t in profile["transaction_history"]]
+        avg_recent_amount = np.mean(recent_amounts)
+        if amount > avg_recent_amount * 3 and len(recent_amounts) > 1: # Require at least 2 txns for a spike
+            velocity_spike = True
+    profile["transaction_history"].append((ts, amount))
+
 
     # Ensure amount deviation is calculated after potential changes to amount
     amount_deviation = (amount - base_amount) / (std + 1e-9)
@@ -106,6 +144,9 @@ def generate_transaction(user_id, profile, is_fraud=False):
         "device_mismatch": device_mismatch,
         "hour_anomaly": hour_anomaly,
         "merchant_risk_score": merchant_risk,
+        "tx_frequency_24h": tx_frequency_24h,
+        "new_payee": int(new_payee),
+        "velocity_spike": int(velocity_spike),
         "home_city": profile["home_city"],
         "user_mean_amount": base_amount,
         # Label
@@ -118,28 +159,50 @@ def generate_dataset(n_transactions=2000, fraud_rate=0.20):
     user_ids = list(users.keys())
 
     records = []
-    n_fraud = int(n_transactions * fraud_rate)
-    n_legit = n_transactions - n_fraud
+    # Generate transactions for each user over time
+    for uid in user_ids:
+        profile = users[uid]
+        num_user_txns = random.randint(5, 50) # Each user has 5-50 transactions
+        
+        last_ts = None
+        for _ in range(num_user_txns):
+            # Simulate transactions happening over time, not just now
+            ts = fake.date_time_between(
+                start_date=datetime.now() - timedelta(days=90),
+                end_date=datetime.now()
+            )
+            # Decide if this specific transaction is fraud
+            is_fraud_txn = random.random() < fraud_rate * 0.7 # Fraud slightly less probable at transaction level
 
-    for _ in range(n_legit):
-        uid = random.choice(user_ids)
-        records.append(generate_transaction(uid, users[uid], is_fraud=False))
-
-    for _ in range(n_fraud):
-        uid = random.choice(user_ids)
-        records.append(generate_transaction(uid, users[uid], is_fraud=True))
-
+            record = generate_transaction(uid, profile, ts, is_fraud=is_fraud_txn, last_ts=last_ts)
+            records.append(record)
+            last_ts = ts
+    
     df = pd.DataFrame(records)
-    df = df.sample(frac=1, random_state=42).reset_index(drop=True)
+    # Ensure fraud_rate is approximately maintained, as user-level generation might skew it
+    actual_fraud_count = df['is_fraud'].sum()
+    if actual_fraud_count < int(n_transactions * fraud_rate):
+        # If not enough fraud, randomly flip some legit to fraud
+        num_to_flip = int(n_transactions * fraud_rate) - actual_fraud_count
+        legit_indices = df[df['is_fraud'] == 0].sample(n=min(num_to_flip, len(df[df['is_fraud'] == 0])), random_state=42).index
+        df.loc[legit_indices, 'is_fraud'] = 1
+        df.loc[legit_indices, 'velocity_spike'] = 1 # Assume these flipped are also spikes
+        df.loc[legit_indices, 'new_payee'] = 1 # Assume these flipped are new payees
 
-    # Add tx_frequency_24h (count of same user's txns in last 24h - simulated)
-    df["tx_frequency_24h"] = df.groupby("user_id")["transaction_id"].transform(
-        lambda x: np.random.randint(1, 6, size=len(x))
-    )
-    # Fraud gets higher frequency
-    df.loc[df["is_fraud"] == 1, "tx_frequency_24h"] = np.random.randint(5, 15, size=df["is_fraud"].sum())
+    df = df.sample(n=min(n_transactions, len(df)), random_state=42).reset_index(drop=True)
 
     return df
+
+
+if __name__ == "__main__":
+    os.makedirs("../data", exist_ok=True)
+    print("Generating synthetic transaction dataset...")
+    df = generate_dataset(n_transactions=2000, fraud_rate=0.20)
+    out_path = "../data/synthetic_transactions.csv"
+    df.to_csv(out_path, index=False)
+    print(f"Dataset saved: {out_path}")
+    print(f"Total: {len(df)} | Fraud: {df['is_fraud'].sum()} | Legit: {(df['is_fraud']==0).sum()}")
+    print(df[["amount", "amount_deviation", "geo_mismatch", "device_mismatch", "hour_anomaly", "tx_frequency_24h", "new_payee", "velocity_spike", "is_fraud"]].describe())
 
 
 if __name__ == "__main__":
