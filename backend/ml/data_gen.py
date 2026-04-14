@@ -66,26 +66,27 @@ def generate_transaction(user_id, profile, is_fraud=False):
     hour = ts.hour
 
     if is_fraud:
-        # Inject fraud signals
-        amount = round(base_amount * random.uniform(2.5, 8.0), 2)
-        location = random.choice([c for c in CITIES if c != home_city])
-        device_id = fake.uuid4()[:12]  # unknown device
-        merchant = random.choice(["electronics", "jewelry", "online_transfer", "atm_withdrawal"])
-        hour = random.choice(list(range(0, 6)) + list(range(23, 24)))
+        # Inject fraud signals probabilistically
+        amount = round(base_amount * random.uniform(2.0, 6.0), 2)  # Slightly reduced multiplier range
+        location = random.choice([c for c in CITIES if c != home_city]) if random.random() < 0.8 else home_city # 80% geo mismatch
+        device_id = fake.uuid4()[:12] if random.random() < 0.9 else random.choice(known_devices) # 90% unknown device
+        merchant = random.choice(random.sample(list(MERCHANT_CATEGORIES.keys()), k=2) + ["jewelry", "online_transfer", "atm_withdrawal"]) # More diverse high-risk
+        hour = random.choice(list(range(0, 6)) + list(range(22, 24))) if random.random() < 0.7 else ts.hour # 70% odd hour
         ts = ts.replace(hour=hour)
-        geo_mismatch = 1
-        device_mismatch = 1
-        hour_anomaly = 1
-    else:
-        # Legitimate transaction
-        amount = round(max(50, np.random.normal(base_amount, std * 0.4)), 2)
-        location = home_city if random.random() > 0.15 else random.choice(CITIES[:8])
-        device_id = random.choice(known_devices)
-        merchant = random.choice(profile["typical_merchants"])
-        geo_mismatch = 0 if location == home_city else (1 if random.random() > 0.7 else 0)
-        device_mismatch = 0
+        geo_mismatch = 1 if location != home_city else 0
+        device_mismatch = 1 if device_id not in known_devices else 0
         hour_anomaly = 1 if is_odd_hour(hour, active_start, active_end) else 0
+    else:
+        # Legitimate transaction - introduce some slight ambiguity
+        amount = round(max(50, np.random.normal(base_amount, std * 0.4)), 2)
+        location = home_city if random.random() > 0.05 else random.choice(CITIES[:8]) # 5% geo mismatch
+        device_id = random.choice(known_devices) if random.random() > 0.05 else fake.uuid4()[:12] # 5% unknown device for legit
+        merchant = random.choice(profile["typical_merchants"])
+        geo_mismatch = 0 if location == home_city else 1
+        device_mismatch = 0 if device_id in known_devices else 1
+        hour_anomaly = 1 if is_odd_hour(hour, active_start, active_end) and random.random() < 0.1 else 0 # 10% odd hour for legit
 
+    # Ensure amount deviation is calculated after potential changes to amount
     amount_deviation = (amount - base_amount) / (std + 1e-9)
     merchant_risk = MERCHANT_CATEGORIES.get(merchant, 0.15)
 
