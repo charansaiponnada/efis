@@ -213,4 +213,4 @@ if __name__ == "__main__":
     df.to_csv(out_path, index=False)
     print(f"Dataset saved: {out_path}")
     print(f"Total: {len(df)} | Fraud: {df['is_fraud'].sum()} | Legit: {(df['is_fraud']==0).sum()}")
-    print(df[["amount", "amount_deviation", "geo_mismatch", "device_mismatch", "is_fraud"]].describe())
+    print(df[["amount", "amount_deviation", "geo_mismatch", "device_mismatch", "hour_anomaly", "tx_frequency_24h", "new_payee", "velocity_spike", "is_fraud"]].describe())
