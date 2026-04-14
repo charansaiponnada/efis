@@ -25,6 +25,8 @@ FEATURE_COLS = [
     "device_mismatch",
     "hour_anomaly",
     "merchant_risk_score",
+    "new_payee",
+    "velocity_spike",
 ]
 
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "fraud_model.joblib")
