@@ -23,6 +23,7 @@ export interface TransactionListItem {
 export interface TransactionDetail extends TransactionListItem {
   device_id: string;
   channel: string;
+  device_mismatch: boolean;
   explanation_text: string | null;
   key_factors: { factor: string; reasoning: string }[] | null;
   counterfactual: string | null;

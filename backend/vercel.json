@@ -1,0 +1,19 @@
+{
+  "runtime": "python@3.9",
+  "builds": [
+    {
+      "src": "main.py",
+      "use": "@vercel/python",
+      "config": { "maxLambdaSize": "15mb", "helpers": false }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "main.py"
+    }
+  ],
+  "env": {
+    "ALLOWED_ORIGINS": "*"
+  }
+}
